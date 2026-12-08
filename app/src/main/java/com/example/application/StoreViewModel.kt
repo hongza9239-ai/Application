@@ -43,6 +43,7 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
     val releases = MutableStateFlow<Map<String, ReleaseInfo>>(emptyMap())
     val installed = MutableStateFlow<Map<String, String>>(emptyMap())
     val downloads = MutableStateFlow<Map<String, Dl>>(emptyMap())
+    val releaseErrors = MutableStateFlow<Map<String, String>>(emptyMap())
     val loading = MutableStateFlow(false)
     val message = MutableStateFlow<String?>(null)
     val lastSync = MutableStateFlow(prefs.getLong("last_sync", 0L))
@@ -94,6 +95,15 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun friendlyError(t: Throwable): String {
+        val m = t.message ?: ""
+        return when {
+            m.contains("404") -> "ไม่พบ repo หรือยังไม่มี Release (repo ต้องเป็น Public และมี Release ที่แนบไฟล์ .apk)"
+            m.contains("403") || m.contains("429") -> "GitHub จำกัดจำนวนครั้งการเรียก รอสักครู่แล้วกดรีเฟรชใหม่"
+            else -> m.ifBlank { "โหลดข้อมูลไม่สำเร็จ" }
+        }
+    }
+
     fun refresh() {
         val url = catalogUrl.value.trim()
         if (url.isEmpty()) {
@@ -117,15 +127,25 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
                     list.map { e -> async { e.pkg to fetchRelease(e) } }.awaitAll()
                 }
                 val merged = releases.value.toMutableMap()
+                val errs = mutableMapOf<String, String>()
                 var fails = 0
                 var firstErr = ""
                 for ((pkg, r) in results) {
-                    r.onSuccess { rel -> if (rel != null) merged[pkg] = rel }
+                    r.onSuccess { rel ->
+                        if (rel != null) {
+                            merged[pkg] = rel
+                        } else {
+                            errs[pkg] = "ไม่พบไฟล์ .apk (ตรวจช่อง repo หรือ apk_url ในชีต และว่า Release แนบไฟล์ .apk แล้ว)"
+                        }
+                    }
                     r.onFailure {
                         fails++
-                        if (firstErr.isEmpty()) firstErr = it.message ?: ""
+                        val msg = friendlyError(it)
+                        errs[pkg] = msg
+                        if (firstErr.isEmpty()) firstErr = msg
                     }
                 }
+                releaseErrors.value = errs
                 releases.value = merged
                 val now = System.currentTimeMillis()
                 lastSync.value = now

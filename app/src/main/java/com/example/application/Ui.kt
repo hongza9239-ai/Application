@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,6 +69,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -514,6 +516,7 @@ fun Stat(label: String, value: String, modifier: Modifier) {
 fun DetailScreen(pkg: String, vm: StoreViewModel) {
     val apps by vm.apps.collectAsStateWithLifecycle()
     val dl by vm.downloads.collectAsStateWithLifecycle()
+    val errs by vm.releaseErrors.collectAsStateWithLifecycle()
     val a = apps.firstOrNull { it.entry.pkg == pkg }
     Column(Modifier.fillMaxSize()) {
         TopBar("", onBack = { vm.back() })
@@ -551,9 +554,42 @@ fun DetailScreen(pkg: String, vm: StoreViewModel) {
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
+                if (a.release == null) {
+                    Text(
+                        errs[pkg] ?: "ยังไม่มีข้อมูลเวอร์ชัน (กดรีเฟรชที่หน้า Home)",
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
+                }
                 if (a.entry.description.isNotBlank()) {
                     Spacer(Modifier.height(16.dp))
                     Text(a.entry.description, fontSize = 16.sp)
+                }
+                if (a.entry.screenshots.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        a.entry.screenshots.forEach { u ->
+                            val ph: @Composable () -> Unit = {
+                                Box(
+                                    Modifier
+                                        .size(width = 120.dp, height = 220.dp)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                )
+                            }
+                            SubcomposeAsyncImage(
+                                model = u,
+                                contentDescription = null,
+                                contentScale = ContentScale.FillHeight,
+                                modifier = Modifier.height(220.dp).clip(RoundedCornerShape(14.dp)),
+                                loading = { ph() },
+                                error = { ph() },
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(

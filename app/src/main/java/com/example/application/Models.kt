@@ -10,6 +10,7 @@ data class CatalogEntry(
     val iconUrl: String,
     val apkUrl: String,
     val version: String,
+    val screenshots: List<String> = emptyList(),
 )
 
 /** ข้อมูลเวอร์ชันล่าสุด (ได้จาก GitHub Release) */

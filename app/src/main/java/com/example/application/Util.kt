@@ -78,6 +78,29 @@ object Csv {
         return rows
     }
 
+    /** รับได้ทั้ง owner/repo, https://github.com/owner/repo, .../Photo.git, .../releases ฯลฯ */
+    fun normalizeRepo(raw: String): String {
+        val s = raw.trim()
+            .removePrefix("https://github.com/")
+            .removePrefix("http://github.com/")
+            .removePrefix("github.com/")
+        val parts = s.split('/').filter { it.isNotBlank() }
+        if (parts.size < 2) return ""
+        return parts[0] + "/" + parts[1].removeSuffix(".git")
+    }
+
+    private val driveId = Regex("(?:/d/|[?&]id=)([A-Za-z0-9_-]{20,})")
+
+    /** แปลงลิงก์แชร์ของ Google Drive เป็นลิงก์รูปตรง ๆ (ลิงก์อื่นใช้ตามเดิม) */
+    fun imageUrl(raw: String): String {
+        val u = raw.trim()
+        if (u.contains("drive.google.com")) {
+            val id = driveId.find(u)?.groupValues?.get(1)
+            if (id != null) return "https://lh3.googleusercontent.com/d/$id"
+        }
+        return u
+    }
+
     /** แปลงเป็นรายการแอป อ่านตามชื่อหัวคอลัมน์ (ลำดับคอลัมน์สลับได้) */
     fun entries(text: String): List<CatalogEntry> {
         val rows = parse(text).filter { r -> r.any { it.isNotBlank() } }
@@ -95,12 +118,16 @@ object Csv {
                 CatalogEntry(
                     name = g("name").ifBlank { pkg },
                     pkg = pkg,
-                    repo = g("repo").removePrefix("https://github.com/").trim('/'),
+                    repo = normalizeRepo(g("repo")),
                     category = g("category").ifBlank { "Other" },
                     description = g("description"),
-                    iconUrl = g("icon_url"),
+                    iconUrl = imageUrl(g("icon_url")),
                     apkUrl = g("apk_url"),
                     version = g("version"),
+                    // หลายรูปคั่นด้วยเครื่องหมาย | หรือเว้นวรรค/ขึ้นบรรทัดใหม่
+                    screenshots = g("screenshots").split(Regex("[\\s|]+"))
+                        .map { imageUrl(it) }
+                        .filter { it.startsWith("http") },
                 )
             }
         }.distinctBy { it.pkg }

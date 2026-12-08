@@ -1,4 +1,3 @@
-name,package,repo,category,description,icon_url,apk_url,version
-Application,com.example.application,YOURNAME/application-store,Tools,ตัวสโตร์นี้เอง (อัปเดตตัวเองได้),,,
-Photo,com.yourname.photo,YOURNAME/photo-app,Tools,แกลเลอรีรูปภาพ,,,
-Notes,com.yourname.notes,YOURNAME/notes-app,Productivity,จดโน้ตเร็ว ๆ,,,
+name,package,repo,category,description,icon_url,apk_url,version,screenshots
+Application,com.example.application,YOURNAME/application-store,Tools,ตัวสโตร์นี้เอง (อัปเดตตัวเองได้),,,,
+Photo,com.yourname.photo,YOURNAME/photo-app,Tools,แกลเลอรีรูปภาพ,,,,

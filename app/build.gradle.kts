@@ -1,12 +1,17 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 // CI ส่งค่าเหล่านี้มาทาง environment (ดู .github/workflows/release.yml)
 val storeVersionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
 val storeVersionName = System.getenv("VERSION_NAME") ?: "1.0.0"
-val catalogUrl = System.getenv("CATALOG_URL") ?: ""
+// ลิงก์ Google Sheet (เผยแพร่เป็น CSV) ถ้าไม่ส่ง CATALOG_URL มาจาก CI จะใช้ค่านี้ (ค่าว่างจาก CI ก็ใช้ค่านี้)
+// เปลี่ยนในแอปได้ที่ Settings → Catalog โดยไม่ต้อง build ใหม่
+val defaultCatalogUrl =
+    "https://docs.google.com/spreadsheets/d/e/2PACX-1vQBqGgsnR_uqoaqx1hskYyDY2plXQL9eP7ybpYNcX-OJ4bR8gyI9RHSCT_F9NiYFYZycnAwRcvNiQ8Y/pub?output=csv"
+val catalogUrl = System.getenv("CATALOG_URL")?.takeIf { it.isNotBlank() } ?: defaultCatalogUrl
 val keystorePath: String? = System.getenv("KEYSTORE_PATH")
 
 android {
@@ -51,9 +56,6 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
-    }
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.14"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

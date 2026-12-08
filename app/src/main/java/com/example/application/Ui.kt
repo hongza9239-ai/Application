@@ -49,6 +49,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -546,7 +547,21 @@ fun DetailScreen(pkg: String, vm: StoreViewModel) {
                     }
                 }
                 Spacer(Modifier.height(18.dp))
-                ActionButton(a, vm, big = true)
+                if (a.installed != null && pkg != vm.selfPkg) {
+                    // ติดตั้งแล้ว: ปุ่ม Open/Update อยู่คู่กับ Uninstall
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.weight(1f)) { ActionButton(a, vm, big = true) }
+                        OutlinedButton(
+                            onClick = { vm.uninstall(pkg) },
+                            shape = RoundedCornerShape(26.dp),
+                            modifier = Modifier.weight(1f).height(52.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        ) { Text("Uninstall") }
+                    }
+                } else {
+                    // ยังไม่ติดตั้ง (หรือเป็นตัวสโตร์เอง): มีปุ่มเดียว
+                    ActionButton(a, vm, big = true)
+                }
                 if (s is Dl.Progress) {
                     LinearProgressIndicator(
                         progress = { s.pct / 100f },
@@ -622,11 +637,6 @@ fun DetailScreen(pkg: String, vm: StoreViewModel) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 14.dp),
                     )
-                }
-                if (a.installed != null && pkg != vm.selfPkg) {
-                    TextButton(onClick = { vm.uninstall(pkg) }, modifier = Modifier.padding(top = 6.dp)) {
-                        Text("Uninstall", color = MaterialTheme.colorScheme.error)
-                    }
                 }
                 Spacer(Modifier.height(24.dp))
             }
@@ -728,7 +738,7 @@ fun SettingsScreen(vm: StoreViewModel) {
             )
         }
         SettingsGroup("About") {
-            SettingRow("Application", "Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
+            SettingRow("Application", "Version ${BuildConfig.VERSION_NAME}")
             SettingRow("Package", vm.selfPkg)
         }
     }

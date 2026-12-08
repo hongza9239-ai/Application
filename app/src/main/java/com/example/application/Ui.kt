@@ -331,7 +331,13 @@ fun HomeScreen(vm: StoreViewModel) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     IconButton(onClick = { vm.refresh() }) { Icon(Icons.Filled.Refresh, "refresh") }
                     IconButton(onClick = { vm.stack.add(Route.Updates) }) {
-                        BadgedBox(badge = { if (updates > 0) androidx.compose.material3.Badge() }) {
+                        BadgedBox(
+                            badge = {
+                                if (updates > 0) {
+                                    androidx.compose.material3.Badge { Text(if (updates > 99) "99+" else "$updates") }
+                                }
+                            },
+                        ) {
                             Icon(Icons.Filled.Notifications, "updates")
                         }
                     }
@@ -731,7 +737,7 @@ fun SettingsScreen(vm: StoreViewModel) {
 // ---------- โครงหลัก ----------
 
 @Composable
-fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
+fun BottomBar(selected: Int, updates: Int, onSelect: (Int) -> Unit) {
     NavigationBar(containerColor = MaterialTheme.colorScheme.background) {
         listOf(
             "Home" to Icons.Filled.Home,
@@ -741,7 +747,15 @@ fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
             NavigationBarItem(
                 selected = selected == i,
                 onClick = { onSelect(i) },
-                icon = { Icon(p.second, p.first) },
+                icon = {
+                    BadgedBox(
+                        badge = {
+                            if (i == 0 && updates > 0) {
+                                androidx.compose.material3.Badge { Text(if (updates > 99) "99+" else "$updates") }
+                            }
+                        },
+                    ) { Icon(p.second, p.first) }
+                },
                 label = { Text(p.first) },
             )
         }
@@ -758,12 +772,14 @@ fun StoreRoot(vm: StoreViewModel) {
             vm.message.value = null
         }
     }
+    val allApps by vm.apps.collectAsStateWithLifecycle()
+    val updateCount = allApps.count { it.status == Status.UPDATE }
     val route = vm.stack.lastOrNull()
     BackHandler(enabled = vm.stack.isNotEmpty()) { vm.back() }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snack) },
-        bottomBar = { if (route == null) BottomBar(vm.tab) { vm.tab = it } },
+        bottomBar = { if (route == null) BottomBar(vm.tab, updateCount) { vm.tab = it } },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (route) {

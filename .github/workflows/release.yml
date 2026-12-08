@@ -1,0 +1,62 @@
+name: Apply update zip
+
+# อัปโหลดไฟล์ .zip (ไฟล์เดียว) ไปที่รากของ repo ผ่านเว็บ GitHub ได้เลย
+# workflow นี้จะแตกไฟล์ใส่โครงโฟลเดอร์ให้ถูกต้อง, commit, ลบ zip, แล้วสั่ง build ต่อให้
+on:
+  push:
+    branches: [main, master]
+    paths: ["*.zip"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack zip
+        run: |
+          set -e
+          ZIP=$(ls -t ./*.zip 2>/dev/null | head -1 || true)
+          if [ -z "$ZIP" ]; then echo "ไม่พบไฟล์ .zip ที่รากของ repo"; exit 1; fi
+          echo "ใช้ไฟล์: $ZIP"
+          rm -rf /tmp/upd && mkdir /tmp/upd
+          unzip -q "$ZIP" -d /tmp/upd
+          SRC=/tmp/upd
+          # ถ้า zip มีโฟลเดอร์เดียวซ้อนอยู่ชั้นนอก ให้เข้าไปในโฟลเดอร์นั้น
+          if [ "$(ls -A "$SRC" | wc -l)" = "1" ] && [ -d "$SRC/$(ls -A "$SRC")" ]; then
+            SRC="$SRC/$(ls -A "$SRC")"
+          fi
+          if [ ! -f "$SRC/settings.gradle.kts" ]; then
+            echo "zip นี้ไม่ใช่โปรเจกต์ (ไม่พบ settings.gradle.kts)"; exit 1
+          fi
+          if [ ! -d "$SRC/app/src" ]; then
+            echo "zip นี้ไม่มีโฟลเดอร์ app/src"; exit 1
+          fi
+          # ใน app/src ให้ตรงกับ zip เป๊ะ (ไฟล์ที่ถูกลบในรอบใหม่จะถูกลบด้วย)
+          rm -rf app/src
+          # ทับไฟล์ทั้งหมด ยกเว้น .github (GitHub ไม่อนุญาตให้ workflow แก้ไฟล์ workflow)
+          (cd "$SRC" && tar cf - --exclude=./.github --exclude=./.git .) | tar xf -
+          rm -f ./*.zip
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "ไม่มีอะไรเปลี่ยน"
+          else
+            git commit -m "Apply update zip"
+            git push
+          fi
+
+      - name: Start build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run release.yml --ref "${GITHUB_REF_NAME}"
+        

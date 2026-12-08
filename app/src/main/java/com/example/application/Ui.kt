@@ -3,6 +3,15 @@ package com.example.application
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -153,6 +162,36 @@ fun AppIcon(e: CatalogEntry, size: Dp) {
     }
 }
 
+/** ปุ่มแบบหลอด: สีเต็มค่อย ๆ เลื่อนตามเปอร์เซ็นต์ (หรือกะพริบเบา ๆ ถ้ายังไม่รู้ความคืบหน้า) */
+@Composable
+fun ProgressPill(fraction: Float?, label: String, shape: Shape, modifier: Modifier) {
+    val anim by animateFloatAsState(fraction ?: 0f, animationSpec = tween(450), label = "dl")
+    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
+        initialValue = 0.15f,
+        targetValue = 0.5f,
+        animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
+        label = "pulse",
+    )
+    val fill = MaterialTheme.colorScheme.primary
+    Box(
+        modifier.widthIn(min = 88.dp).clip(shape).background(MaterialTheme.colorScheme.secondaryContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (fraction != null) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .fillMaxHeight()
+                    .fillMaxWidth(anim.coerceIn(0f, 1f))
+                    .background(fill.copy(alpha = 0.4f)),
+            )
+        } else {
+            Box(Modifier.fillMaxSize().background(fill.copy(alpha = pulse)))
+        }
+        Text(label, color = MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.Medium)
+    }
+}
+
 @Composable
 fun ActionButton(a: StoreApp, vm: StoreViewModel, big: Boolean = false) {
     val dl by vm.downloads.collectAsStateWithLifecycle()
@@ -160,15 +199,14 @@ fun ActionButton(a: StoreApp, vm: StoreViewModel, big: Boolean = false) {
     val shape = RoundedCornerShape(if (big) 26.dp else 18.dp)
     val mod = if (big) Modifier.fillMaxWidth().height(52.dp) else Modifier.height(40.dp)
     when {
-        state is Dl.Progress -> FilledTonalButton(onClick = {}, enabled = false, shape = shape, modifier = mod) {
-            Text(if (state.pct < 100) "${state.pct}%" else "…")
-        }
-        state is Dl.Verifying -> FilledTonalButton(onClick = {}, enabled = false, shape = shape, modifier = mod) {
-            Text("Verifying")
-        }
-        state is Dl.Installing -> FilledTonalButton(onClick = {}, enabled = false, shape = shape, modifier = mod) {
-            Text("Installing")
-        }
+        state is Dl.Progress -> ProgressPill(
+            fraction = state.pct / 100f,
+            label = if (state.pct < 100) "${state.pct}%" else "…",
+            shape = shape,
+            modifier = mod,
+        )
+        state is Dl.Verifying -> ProgressPill(null, "Verifying", shape, mod)
+        state is Dl.Installing -> ProgressPill(null, "Installing", shape, mod)
         a.status == Status.UPDATE -> Button(
             onClick = { vm.install(a) },
             shape = shape,
@@ -561,12 +599,6 @@ fun DetailScreen(pkg: String, vm: StoreViewModel) {
                 } else {
                     // ยังไม่ติดตั้ง (หรือเป็นตัวสโตร์เอง): มีปุ่มเดียว
                     ActionButton(a, vm, big = true)
-                }
-                if (s is Dl.Progress) {
-                    LinearProgressIndicator(
-                        progress = { s.pct / 100f },
-                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                    )
                 }
                 if (s is Dl.Failed) {
                     Text(

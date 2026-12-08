@@ -169,13 +169,8 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
     // ---- เช็กว่าแอปไหนติดตั้งอยู่ ----
     @Suppress("DEPRECATION")
     fun refreshInstalled() {
-        val pm = ctx.packageManager
         installed.value = entries.value.mapNotNull { e ->
-            try {
-                e.pkg to (pm.getPackageInfo(e.pkg, 0).versionName ?: "")
-            } catch (ex: Exception) {
-                null
-            }
+            InstalledVersions.effective(ctx, e.pkg)?.let { e.pkg to it }
         }.toMap()
     }
 
@@ -237,8 +232,10 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
                 throw IOException("SHA-256 ของไฟล์ไม่ตรงกับที่ GitHub ระบุ")
             }
             setDl(pkg, Dl.Installing)
+            InstalledVersions.markPending(ctx, pkg, rel.version)
             Installer.install(ctx, pkg, f)
         } catch (e: Exception) {
+            InstalledVersions.clearPending(ctx, pkg)
             setDl(pkg, Dl.Failed(e.message ?: e.javaClass.simpleName))
             message.value = "ติดตั้งไม่สำเร็จ: ${e.message}"
         }
@@ -254,10 +251,12 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
                 message.value = "ติดตั้งสำเร็จ"
             }
             PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                InstalledVersions.clearPending(ctx, pkg)
                 clearDl(pkg)
                 message.value = "ยกเลิกการติดตั้ง"
             }
             else -> {
+                InstalledVersions.clearPending(ctx, pkg)
                 setDl(pkg, Dl.Failed(r.message))
                 message.value = Installer.explain(r.status, r.message)
             }

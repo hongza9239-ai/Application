@@ -102,13 +102,8 @@ class UpdateWorker(private val ctx: Context, params: WorkerParameters) : Corouti
                 .putLong("last_sync", System.currentTimeMillis())
                 .apply()
 
-            val pm = ctx.packageManager
             val ups = entries.mapNotNull { e ->
-                val inst = try {
-                    pm.getPackageInfo(e.pkg, 0).versionName ?: ""
-                } catch (ex: Exception) {
-                    return@mapNotNull null
-                }
+                val inst = InstalledVersions.effective(ctx, e.pkg) ?: return@mapNotNull null
                 val rel = merged[e.pkg] ?: return@mapNotNull null
                 if (Versions.isNewer(rel.version, inst)) e.name to rel.version else null
             }

@@ -2,12 +2,13 @@ name: Build APK
 
 # รันเมื่อ:
 #   1) push เข้า main/master          → build แล้วเก็บ APK ไว้ในหน้า Actions (ใช้ทดสอบ)
-#   2) push tag เช่น v1.0.0            → build + สร้าง Release พร้อมแนบ Application.apk
+#   2) push tag เช่น v1.0.0 (หรือ V1.0.0) → build + แนบ Application.apk เข้า Release
+#      (ถ้าสร้าง Release ไว้ในหน้าเว็บก่อนแล้ว ก็แนบไฟล์เข้า Release นั้นให้)
 #   3) กดปุ่ม "Run workflow" เองในแท็บ Actions
 on:
   push:
     branches: [main, master]
-    tags: ["v*"]
+    tags: ["v*", "V*"]
   workflow_dispatch:
 
 permissions:
@@ -47,12 +48,12 @@ jobs:
 
       - name: Set version
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            VN="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            VN="${GITHUB_REF_NAME#[vV]}"
           else
             # build ที่ไม่ได้มาจากแท็ก: ใช้เลขของแท็กล่าสุด จะได้ตรงกับเลขบน GitHub Release เสมอ
             TAG=$(git describe --tags --abbrev=0 2>/dev/null || true)
-            VN="${TAG#v}"
+            VN="${TAG#[vV]}"
             if [ -z "$VN" ]; then VN="0.0.${GITHUB_RUN_NUMBER}"; fi
           fi
           echo "VERSION_NAME=$VN" >> "$GITHUB_ENV"
@@ -76,8 +77,13 @@ jobs:
           path: Application.apk
 
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" Application.apk --generate-notes --title "$GITHUB_REF_NAME"
-        
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # คุณสร้าง Release ในหน้าเว็บไว้แล้ว: แนบ/ทับไฟล์ APK เข้า Release นั้น
+            gh release upload "$GITHUB_REF_NAME" Application.apk --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" Application.apk --generate-notes --title "$GITHUB_REF_NAME"
+          fi

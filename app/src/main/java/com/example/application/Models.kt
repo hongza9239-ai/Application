@@ -21,6 +21,8 @@ data class ReleaseInfo(
     val sha256: String?,
     val notes: String,
     val published: String,
+    /** เวลาเต็มที่ไฟล์ .apk ถูกอัปโหลดขึ้น Release (ISO 8601) ใช้เทียบกับเวลาที่ติดตั้งในเครื่อง */
+    val publishedAt: String = "",
 )
 
 enum class Status { NOT_INSTALLED, INSTALLED, UPDATE }
@@ -29,11 +31,12 @@ data class StoreApp(
     val entry: CatalogEntry,
     val release: ReleaseInfo?,
     val installed: String?,
+    val installedAt: Long = 0L,
 ) {
     val status: Status
         get() = when {
             installed == null -> Status.NOT_INSTALLED
-            release != null && Versions.isNewer(release.version, installed) -> Status.UPDATE
+            release != null && Versions.needsUpdate(release, installed, installedAt) -> Status.UPDATE
             else -> Status.INSTALLED
         }
 }

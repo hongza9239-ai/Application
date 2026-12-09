@@ -34,6 +34,7 @@ object GitHub {
             sha256 = if (digest.startsWith("sha256:")) digest.removePrefix("sha256:") else null,
             notes = j.str("body"),
             published = j.str("published_at").take(10),
+            publishedAt = p.str("updated_at").ifBlank { j.str("published_at") },
         )
     }
 
@@ -48,7 +49,8 @@ object GitHub {
                     .put("size", r.sizeBytes)
                     .put("sha256", r.sha256 ?: "")
                     .put("notes", r.notes)
-                    .put("published", r.published),
+                    .put("published", r.published)
+                    .put("publishedAt", r.publishedAt),
             )
         }
         return o.toString()
@@ -66,6 +68,7 @@ object GitHub {
                 sha256 = r.str("sha256").ifBlank { null },
                 notes = r.str("notes"),
                 published = r.str("published"),
+                publishedAt = r.str("publishedAt"),
             )
         }
         out

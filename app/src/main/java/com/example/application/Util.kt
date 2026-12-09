@@ -28,6 +28,20 @@ object Versions {
         }
         return false
     }
+
+    /**
+     * ต้องอัปเดตไหม: เลขเวอร์ชันบน Release ใหม่กว่า "และ" ยังไม่ได้ติดตั้งหลังจากที่ไฟล์ Release ถูกอัปโหลด
+     * (กันขึ้นอัปเดตวนซ้ำ เมื่อเลข versionName ใน APK ไม่ตรงกับเลขแท็กบน GitHub)
+     */
+    fun needsUpdate(rel: ReleaseInfo, installed: String, installedAt: Long): Boolean {
+        if (!isNewer(rel.version, installed)) return false
+        val pub = try {
+            java.time.Instant.parse(rel.publishedAt).toEpochMilli()
+        } catch (e: Exception) {
+            return true
+        }
+        return installedAt <= pub
+    }
 }
 
 object Csv {
@@ -209,52 +223,13 @@ object Sha {
     }
 }
 
-/**
- * จำไว้ว่าเพิ่งติดตั้ง Release เวอร์ชันไหนสำเร็จ
- * ถ้า versionName ที่อยู่ใน APK ต่ำกว่าเลขแท็กบน GitHub (เช่นลืมแก้เลขในโค้ด) จะไม่ขึ้นให้อัปเดตซ้ำวนไปเรื่อย ๆ
- * จนกว่าจะมีการติดตั้งใหม่ (versionCode เปลี่ยน)
- */
+/** อ่านเวอร์ชันและเวลาที่ติดตั้ง/อัปเดตล่าสุดของแอปในเครื่อง */
 object InstalledVersions {
-    private fun prefs(c: Context) = c.getSharedPreferences("installed_ack", Context.MODE_PRIVATE)
-
     @Suppress("DEPRECATION")
-    private fun codeOf(c: Context, pkg: String): Long? = try {
+    fun info(c: Context, pkg: String): Pair<String, Long>? = try {
         val i = c.packageManager.getPackageInfo(pkg, 0)
-        if (android.os.Build.VERSION.SDK_INT >= 28) i.longVersionCode else i.versionCode.toLong()
+        (i.versionName ?: "") to i.lastUpdateTime
     } catch (e: Exception) {
         null
-    }
-
-    /** เรียกก่อนเริ่มติดตั้ง */
-    fun markPending(c: Context, pkg: String, tag: String) {
-        prefs(c).edit().putString("pending_$pkg", tag + "|" + (codeOf(c, pkg) ?: -1L)).apply()
-    }
-
-    /** เรียกเมื่อยกเลิก/ล้มเหลว */
-    fun clearPending(c: Context, pkg: String) {
-        prefs(c).edit().remove("pending_$pkg").apply()
-    }
-
-    /** เวอร์ชันที่ใช้เทียบกับ Release: null ถ้าไม่ได้ติดตั้ง */
-    @Suppress("DEPRECATION")
-    fun effective(c: Context, pkg: String): String? {
-        val name = try {
-            c.packageManager.getPackageInfo(pkg, 0).versionName ?: ""
-        } catch (e: Exception) {
-            return null
-        }
-        val code = codeOf(c, pkg) ?: return name
-        val p = prefs(c)
-        p.getString("pending_$pkg", null)?.split("|")?.let { s ->
-            if (s.size == 2 && s[1].toLongOrNull() != code) {
-                // versionCode เปลี่ยนไปแล้ว = การติดตั้งที่รอไว้สำเร็จ (รวมถึงกรณีสโตร์อัปเดตตัวเองแล้วรีสตาร์ต)
-                p.edit().putString("ack_$pkg", s[0] + "|" + code).remove("pending_$pkg").apply()
-            }
-        }
-        val ack = p.getString("ack_$pkg", null)?.split("|")
-        if (ack != null && ack.size == 2 && ack[1].toLongOrNull() == code && Versions.isNewer(ack[0], name)) {
-            return ack[0]
-        }
-        return name
     }
 }

@@ -103,9 +103,9 @@ class UpdateWorker(private val ctx: Context, params: WorkerParameters) : Corouti
                 .apply()
 
             val ups = entries.mapNotNull { e ->
-                val inst = InstalledVersions.effective(ctx, e.pkg) ?: return@mapNotNull null
+                val (inst, at) = InstalledVersions.info(ctx, e.pkg) ?: return@mapNotNull null
                 val rel = merged[e.pkg] ?: return@mapNotNull null
-                if (Versions.isNewer(rel.version, inst)) e.name to rel.version else null
+                if (Versions.needsUpdate(rel, inst, at)) e.name to rel.version else null
             }
             val sig = ups.joinToString(",") { it.first + ":" + it.second }
             if (ups.isEmpty()) {

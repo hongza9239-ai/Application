@@ -42,6 +42,7 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
     val entries = MutableStateFlow<List<CatalogEntry>>(emptyList())
     val releases = MutableStateFlow<Map<String, ReleaseInfo>>(emptyMap())
     val installed = MutableStateFlow<Map<String, String>>(emptyMap())
+    val installedAt = MutableStateFlow<Map<String, Long>>(emptyMap())
     val downloads = MutableStateFlow<Map<String, Dl>>(emptyMap())
     val releaseErrors = MutableStateFlow<Map<String, String>>(emptyMap())
     val loading = MutableStateFlow(false)
@@ -53,8 +54,8 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     val apps: StateFlow<List<StoreApp>> =
-        combine(entries, releases, installed) { e, r, i ->
-            e.map { StoreApp(it, r[it.pkg], i[it.pkg]) }
+        combine(entries, releases, installed, installedAt) { e, r, i, t ->
+            e.map { StoreApp(it, r[it.pkg], i[it.pkg], t[it.pkg] ?: 0L) }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     init {
@@ -169,9 +170,11 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
     // ---- เช็กว่าแอปไหนติดตั้งอยู่ ----
     @Suppress("DEPRECATION")
     fun refreshInstalled() {
-        installed.value = entries.value.mapNotNull { e ->
-            InstalledVersions.effective(ctx, e.pkg)?.let { e.pkg to it }
+        val infos = entries.value.mapNotNull { e ->
+            InstalledVersions.info(ctx, e.pkg)?.let { e.pkg to it }
         }.toMap()
+        installedAt.value = infos.mapValues { it.value.second }
+        installed.value = infos.mapValues { it.value.first }
     }
 
     // ---- ดาวน์โหลด + ติดตั้ง ----
@@ -232,10 +235,8 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
                 throw IOException("SHA-256 ของไฟล์ไม่ตรงกับที่ GitHub ระบุ")
             }
             setDl(pkg, Dl.Installing)
-            InstalledVersions.markPending(ctx, pkg, rel.version)
             Installer.install(ctx, pkg, f)
         } catch (e: Exception) {
-            InstalledVersions.clearPending(ctx, pkg)
             setDl(pkg, Dl.Failed(e.message ?: e.javaClass.simpleName))
             message.value = "ติดตั้งไม่สำเร็จ: ${e.message}"
         }
@@ -251,12 +252,10 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
                 message.value = "ติดตั้งสำเร็จ"
             }
             PackageInstaller.STATUS_FAILURE_ABORTED -> {
-                InstalledVersions.clearPending(ctx, pkg)
                 clearDl(pkg)
                 message.value = "ยกเลิกการติดตั้ง"
             }
             else -> {
-                InstalledVersions.clearPending(ctx, pkg)
                 setDl(pkg, Dl.Failed(r.message))
                 message.value = Installer.explain(r.status, r.message)
             }

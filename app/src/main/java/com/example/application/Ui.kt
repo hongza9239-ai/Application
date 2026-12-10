@@ -59,7 +59,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -86,6 +88,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -352,12 +355,14 @@ fun DiscoverCard(a: StoreApp, vm: StoreViewModel) {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(vm: StoreViewModel) {
     val apps by vm.apps.collectAsStateWithLifecycle()
     val loading by vm.loading.collectAsStateWithLifecycle()
-    val url by vm.catalogUrl.collectAsStateWithLifecycle()
     val updates = apps.count { it.status == Status.UPDATE }
+    // ดึงหน้าจอลงแล้วปล่อยเพื่อรีโหลดรายการ/เช็กอัปเดต
+    PullToRefreshBox(isRefreshing = loading, onRefresh = { vm.refresh() }, modifier = Modifier.fillMaxSize()) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         contentPadding = PaddingValues(14.dp),
@@ -368,7 +373,6 @@ fun HomeScreen(vm: StoreViewModel) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    IconButton(onClick = { vm.refresh() }) { Icon(Icons.Filled.Refresh, "refresh") }
                     IconButton(onClick = { vm.stack.add(Route.Updates) }) {
                         BadgedBox(
                             badge = {
@@ -389,17 +393,12 @@ fun HomeScreen(vm: StoreViewModel) {
                 SearchBox { vm.stack.add(Route.Search) }
                 Spacer(Modifier.height(20.dp))
                 Text("Discover", fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
-                if (loading) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-                }
             }
         }
         if (apps.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 EmptyNote(
-                    if (url.isBlank()) {
-                        "ยังไม่ได้ตั้งค่ารายการแอป\nไปที่ Settings แล้วใส่ลิงก์ Google Sheet (CSV)"
-                    } else if (loading) {
+                    if (loading) {
                         "กำลังโหลดรายการ..."
                     } else {
                         "ยังไม่มีแอปในรายการ"
@@ -408,6 +407,7 @@ fun HomeScreen(vm: StoreViewModel) {
             }
         }
         items(apps, key = { it.entry.pkg }) { DiscoverCard(it, vm) }
+    }
     }
 }
 
@@ -609,7 +609,7 @@ fun DetailScreen(pkg: String, vm: StoreViewModel) {
                 }
                 if (a.release == null) {
                     Text(
-                        errs[pkg] ?: "ยังไม่มีข้อมูลเวอร์ชัน (กดรีเฟรชที่หน้า Home)",
+                        errs[pkg] ?: "ยังไม่มีข้อมูลเวอร์ชัน (ดึงหน้าแรกลงเพื่อรีเฟรช)",
                         color = MaterialTheme.colorScheme.error,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(top = 10.dp),
@@ -661,14 +661,6 @@ fun DetailScreen(pkg: String, vm: StoreViewModel) {
                     Spacer(Modifier.height(18.dp))
                     Text("What's new", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                     Text(notes.take(800), fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
-                }
-                if (a.entry.repo.isNotBlank()) {
-                    Text(
-                        "Source: github.com/${a.entry.repo}",
-                        fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 14.dp),
-                    )
                 }
                 Spacer(Modifier.height(24.dp))
             }
@@ -725,9 +717,8 @@ fun SettingRow(title: String, subtitle: String? = null, onClick: (() -> Unit)? =
 fun SettingsScreen(vm: StoreViewModel) {
     val ctx = LocalContext.current
     val wifi by vm.wifiOnly.collectAsStateWithLifecycle()
-    val url by vm.catalogUrl.collectAsStateWithLifecycle()
+    val forceSelf by vm.forceSelfUpdate.collectAsStateWithLifecycle()
     val last by vm.lastSync.collectAsStateWithLifecycle()
-    var field by remember(url) { mutableStateOf(url) }
     val tick = vm.resumeTick
     val canInstall = remember(tick) { Installer.canInstall(ctx) }
     val lastText = if (last == 0L) {
@@ -742,26 +733,13 @@ fun SettingsScreen(vm: StoreViewModel) {
             fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(start = 2.dp, top = 12.dp, bottom = 12.dp),
         )
-        SettingsGroup("Catalog") {
-            Column(Modifier.padding(16.dp)) {
-                Text("ลิงก์ Google Sheet (เผยแพร่เป็น CSV)", fontSize = 14.sp)
-                TextField(
-                    value = field,
-                    onValueChange = { field = it },
-                    placeholder = { Text("https://docs.google.com/spreadsheets/d/e/.../pub?output=csv") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                )
-                Button(
-                    onClick = { vm.saveCatalogUrl(field) },
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                ) { Text("Save & refresh") }
-            }
-            SettingRow("Last sync", lastText)
-        }
         SettingsGroup("General") {
+            SettingRow("Last sync", lastText)
             SettingRow("Wi-Fi only", "โหลดแอปผ่าน Wi-Fi เท่านั้น") {
                 Switch(checked = wifi, onCheckedChange = { vm.setWifiOnly(it) })
+            }
+            SettingRow("บังคับอัปเดตสโตร์", "มีเวอร์ชันใหม่ของสโตร์ → เด้งหน้าต่างให้อัปเดตทันที") {
+                Switch(checked = forceSelf, onCheckedChange = { vm.setForceSelfUpdate(it) })
             }
             SettingRow(
                 "ติดตั้งแอปที่ไม่รู้จัก",
@@ -836,5 +814,85 @@ fun StoreRoot(vm: StoreViewModel) {
                 Route.Updates -> UpdatesScreen(vm)
             }
         }
+    }
+    UpdateDialogs(vm, allApps)
+}
+
+/** หน้าต่างเด้งเมื่อมีอัปเดต: ตัวสโตร์เองบังคับ, แอปอื่นถามว่าจะอัปเดตเลยไหม */
+@Composable
+fun UpdateDialogs(vm: StoreViewModel, apps: List<StoreApp>) {
+    val ctx = LocalContext.current
+    val force by vm.forceSelfUpdate.collectAsStateWithLifecycle()
+    val dl by vm.downloads.collectAsStateWithLifecycle()
+    val self = apps.firstOrNull { it.entry.pkg == vm.selfPkg && it.status == Status.UPDATE }
+
+    if (self != null && force && !vm.selfSnoozed) {
+        val st = dl[self.entry.pkg]
+        val busy = st is Dl.Progress || st is Dl.Verifying || st is Dl.Installing
+        // ทางออก: ปิดได้เฉพาะเมื่อโหลดล้มเหลว หรือตั้งให้โหลดผ่าน Wi-Fi แต่ตอนนี้ไม่ได้ต่อ Wi-Fi
+        val blocked = vm.wifiOnly.value && !Net.onWifi(ctx)
+        AlertDialog(
+            onDismissRequest = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            title = { Text("มีเวอร์ชันใหม่ของ Application") },
+            text = {
+                Column {
+                    Text("ติดตั้งอยู่ ${self.installed ?: "—"}  →  ล่าสุด ${self.release?.version ?: "—"}")
+                    Text(
+                        "ต้องอัปเดตตัวสโตร์ก่อนจึงจะใช้งานต่อได้",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                    if (blocked && !busy) {
+                        Text(
+                            "ตั้งไว้ให้โหลดผ่าน Wi-Fi เท่านั้น แต่ตอนนี้ไม่ได้ต่อ Wi-Fi",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                    if (st is Dl.Failed) {
+                        Text(
+                            "ล้มเหลว: ${st.message}",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = { ActionButton(self, vm, big = false) },
+            dismissButton = {
+                if (st is Dl.Failed || blocked) {
+                    TextButton(onClick = { vm.selfSnoozed = true }) { Text("ปิด") }
+                }
+            },
+        )
+        return
+    }
+
+    val others = apps.filter { it.status == Status.UPDATE && it.entry.pkg != vm.selfPkg }
+    val sig = others.joinToString(",") { it.entry.pkg + ":" + (it.release?.version ?: "") }
+    if (others.isNotEmpty() && sig != vm.seenUpdateSig && (self == null || !force || vm.selfSnoozed)) {
+        AlertDialog(
+            onDismissRequest = { vm.seenUpdateSig = sig },
+            title = { Text("มี ${others.size} แอปมีอัปเดต") },
+            text = {
+                Column {
+                    others.take(6).forEach {
+                        Text("• ${it.entry.name}  ${it.installed ?: "—"} → ${it.release?.version ?: "—"}")
+                    }
+                    if (others.size > 6) Text("และอีก ${others.size - 6} แอป")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.seenUpdateSig = sig
+                    vm.updateAll()
+                }) { Text("อัปเดตทั้งหมด") }
+            },
+            dismissButton = { TextButton(onClick = { vm.seenUpdateSig = sig }) { Text("ไว้ก่อน") } },
+        )
     }
 }

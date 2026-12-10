@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -36,6 +37,10 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
     // ---- สถานะหน้าจอ ----
     var tab by mutableIntStateOf(0)
     var resumeTick by mutableIntStateOf(0)
+    /** รายการอัปเดตที่ผู้ใช้กด "ไว้ก่อน" ไปแล้วในรอบนี้ (ไม่เด้งซ้ำจนกว่ารายการจะเปลี่ยน) */
+    var seenUpdateSig by mutableStateOf("")
+    /** กด "ปิด" ตอนอัปเดตตัวสโตร์ไม่สำเร็จ (กันค้างหน้าจอ) */
+    var selfSnoozed by mutableStateOf(false)
     val stack = mutableStateListOf<Route>()
 
     // ---- ข้อมูล ----
@@ -49,6 +54,7 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
     val message = MutableStateFlow<String?>(null)
     val lastSync = MutableStateFlow(prefs.getLong("last_sync", 0L))
     val wifiOnly = MutableStateFlow(prefs.getBoolean("wifi_only", true))
+    val forceSelfUpdate = MutableStateFlow(prefs.getBoolean("force_self", true))
     val catalogUrl = MutableStateFlow(
         prefs.getString("catalog_url", null)?.takeIf { it.isNotBlank() } ?: BuildConfig.CATALOG_URL,
     )
@@ -77,6 +83,11 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean("wifi_only", v).apply()
     }
 
+    fun setForceSelfUpdate(v: Boolean) {
+        forceSelfUpdate.value = v
+        prefs.edit().putBoolean("force_self", v).apply()
+    }
+
     fun saveCatalogUrl(u: String) {
         val url = u.trim()
         prefs.edit().putString("catalog_url", url).apply()
@@ -99,8 +110,8 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
     private fun friendlyError(t: Throwable): String {
         val m = t.message ?: ""
         return when {
-            m.contains("404") -> "ไม่พบ repo หรือยังไม่มี Release (repo ต้องเป็น Public และมี Release ที่แนบไฟล์ .apk)"
-            m.contains("403") || m.contains("429") -> "GitHub จำกัดจำนวนครั้งการเรียก รอสักครู่แล้วกดรีเฟรชใหม่"
+            m.contains("404") -> "ยังไม่มีเวอร์ชันให้ดาวน์โหลด"
+            m.contains("403") || m.contains("429") -> "เซิร์ฟเวอร์จำกัดจำนวนครั้งการเรียก รอสักครู่แล้วดึงหน้าจอลงเพื่อรีเฟรชใหม่"
             else -> m.ifBlank { "โหลดข้อมูลไม่สำเร็จ" }
         }
     }
@@ -118,7 +129,7 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
                 val csv = Net.getText(url)
                 val list = Csv.entries(csv)
                 if (list.isEmpty()) {
-                    throw IOException("ไม่พบรายการแอปในไฟล์ (ตรวจหัวคอลัมน์ และว่าเผยแพร่เป็น CSV แล้ว)")
+                    throw IOException("ไม่พบรายการแอป")
                 }
                 prefs.edit().putString("csv", csv).apply()
                 entries.value = list
@@ -136,7 +147,7 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
                         if (rel != null) {
                             merged[pkg] = rel
                         } else {
-                            errs[pkg] = "ไม่พบไฟล์ .apk (ตรวจช่อง repo หรือ apk_url ในชีต และว่า Release แนบไฟล์ .apk แล้ว)"
+                            errs[pkg] = "ยังไม่มีไฟล์ให้ดาวน์โหลด"
                         }
                     }
                     r.onFailure {
@@ -232,7 +243,7 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
             val want = rel.sha256
             if (want != null && !Sha.sha256(f).equals(want, ignoreCase = true)) {
                 f.delete()
-                throw IOException("SHA-256 ของไฟล์ไม่ตรงกับที่ GitHub ระบุ")
+                throw IOException("ไฟล์ที่ดาวน์โหลดไม่ผ่านการตรวจสอบ")
             }
             setDl(pkg, Dl.Installing)
             Installer.install(ctx, pkg, f)
